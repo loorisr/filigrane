@@ -1,4 +1,5 @@
 /* Local-only equivalent of FiligraneFacile (BOPdfDocumentTemplate's generic watermark path). */
+import * as pdfjsLib from './vendor/pdf.min.mjs';
 'use strict';
 
 const $ = selector => document.querySelector(selector);
@@ -39,9 +40,9 @@ const WATERMARK_COLORS = [
 ];
 const DEFAULT_COLOR = WATERMARK_COLORS[0];
 
-// vendor/pdf.worker.min.js is loaded by a <script> tag, which exposes window.pdfjsWorker:
-// pdf.js then runs it in-page instead of fetching it, so index.html works from file://.
-pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';
+// pdf.js is an ES module: it is served as a real file by GitHub Pages (or any HTTP server),
+// and its worker runs in a Web Worker.
+pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.mjs';
 
 /* ---------- File selection ---------- */
 
@@ -168,7 +169,7 @@ async function* imagePages(file) {
 
 async function openPdf(file) {
   const data = new Uint8Array(await file.arrayBuffer());
-  const task = pdfjsLib.getDocument({ data, disableWorker: true, isEvalSupported: false });
+  const task = pdfjsLib.getDocument({ data });
   let cancelled = false;
   task.onPassword = (update, reason) => {
     const message = reason === pdfjsLib.PasswordResponses.INCORRECT_PASSWORD
@@ -206,15 +207,15 @@ async function* pdfPages(file) {
       yield { canvas: result, total: pdf.numPages };
     }
   } finally {
-    pdf.destroy();
+    pdf.loadingTask.destroy();
   }
 }
 
 async function countPages(file) {
   if (!isPdf(file)) return 1;
   try {
-    const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), disableWorker: true, isEvalSupported: false }).promise;
-    const count = pdf.numPages; pdf.destroy();
+    const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+    const count = pdf.numPages; pdf.loadingTask.destroy();
     return count;
   } catch (_) { return 1; } // password-protected or broken: counted when actually processed
 }

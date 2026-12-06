@@ -83,16 +83,13 @@
 
   <footer class="site-footer">
     <div class="container">
-      <p>Projet indépendant inspiré de <a href="https://filigrane.beta.gouv.fr/">FiligraneFacile</a>, sans affiliation. Fonctionne sans connexion : ouvrez simplement <code>index.html</code>.</p>
+      <p>Projet indépendant inspiré de <a href="https://filigrane.beta.gouv.fr/">FiligraneFacile</a>, sans affiliation. Le traitement se fait dans votre navigateur : vos fichiers ne quittent pas votre appareil.</p>
       <p><a class="gh" href="https://github.com/loorisr/filigrane" title="Code source sur GitHub"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38v-1.49c-2.01.44-2.43-.85-2.43-.85-.33-.84-.81-1.06-.81-1.06-.66-.45.05-.44.05-.44.73.05 1.12.75 1.12.75.65 1.11 1.7.79 2.11.6.07-.47.25-.79.46-.97-1.6-.18-3.28-.8-3.28-3.56 0-.79.28-1.43.75-1.93-.08-.18-.33-.92.07-1.92 0 0 .61-.2 2 .74A6.9 6.9 0 0 1 8 4.87c.61 0 1.22.08 1.79.24 1.39-.94 2-.74 2-.74.4 1 .15 1.74.07 1.92.47.5.75 1.14.75 1.93 0 2.77-1.69 3.37-3.3 3.55.26.22.49.65.49 1.31v1.94c0 .21.14.46.55.38A8 8 0 0 0 8 0Z"/></svg> Code source</a></p>
     </div>
   </footer>
 
-  <script src="vendor/pdf.min.js"></script>
-  <!-- Loaded as a script so pdf.js runs it on the main thread: real workers cannot start from file:// -->
-  <script src="vendor/pdf.worker.min.js"></script>
   <script src="vendor/jspdf.umd.min.js"></script>
   <script src="vendor/jsqr.min.js"></script>
-  <script src="app.js"></script>
+  <script type="module" src="app.js"></script>
 </body>
 </html>

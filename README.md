@@ -6,7 +6,9 @@ Ajoutez un filigrane à vos documents (pièce d'identité, bulletins de salaire,
 
 ## Utilisation
 
-Ouvrez `index.html` dans un navigateur récent, directement depuis le disque : aucun serveur web, aucune connexion réseau. Les bibliothèques nécessaires sont incluses dans `vendor/`.
+Ouvrez [https://loorisr.github.io/filigrane/](https://loorisr.github.io/filigrane/) dans un navigateur récent. Le traitement se fait dans le navigateur : vos fichiers ne sont envoyés nulle part. Les bibliothèques nécessaires sont incluses dans `vendor/`.
+
+Pour l'utiliser en local, servez le dossier avec un serveur statique (par exemple `python3 -m http.server` dans le dossier du projet, puis ouvrez `http://localhost:8000`) : les modules JavaScript ne se chargent pas depuis `file://`.
 
 1. Sélectionnez ou glissez vos fichiers : **jpg, png, heic, pdf** (et autres images lisibles par le navigateur). Vous pouvez les réordonner ou les retirer.
 2. Saisissez le filigrane (100 caractères maximum, comme le service officiel). Des suggestions sont proposées et la date du jour peut être ajoutée automatiquement.
@@ -30,7 +32,7 @@ Différences restantes : le rendu des polices diffère entre le canvas du naviga
 
 ## Bibliothèques incluses (`vendor/`)
 
-- [pdf.js](https://github.com/mozilla/pdf.js) 3.11.174 (`pdf.min.js` et `pdf.worker.min.js`), Apache-2.0 : lecture des PDF
-- [jsPDF](https://github.com/parallax/jsPDF), MIT : création du PDF
+- [pdf.js](https://github.com/mozilla/pdf.js) 6.5.438 (`pdf.min.mjs` et `pdf.worker.min.mjs`), Apache-2.0 : lecture des PDF
+- [jsPDF](https://github.com/parallax/jsPDF) 4.2.1, MIT : création du PDF
 - [jsQR](https://github.com/cozmo/jsQR), Apache-2.0 : détection des QR codes
 - [heic2any](https://github.com/alexcorvi/heic2any) 0.0.4, MIT : conversion HEIC, chargé uniquement si le navigateur ne lit pas le HEIC nativement
