@@ -1,6 +1,5 @@
 /* Local-only equivalent of FiligraneFacile (BOPdfDocumentTemplate's generic watermark path). */
 import * as pdfjsLib from './vendor/pdf.min.mjs';
-'use strict';
 
 const $ = selector => document.querySelector(selector);
 const form = $('#watermark-form');
@@ -11,15 +10,21 @@ const addDate = $('#add-date');
 const splitOutput = $('#split');
 const useColors = $('#colors');
 const protectQr = $('#protect-qr');
+const remember = $('#remember');
 const button = $('#submit');
+const regenerate = $('#regenerate');
 const status = $('#status');
 const progress = $('#progress');
 const errorBox = $('#error');
 const fileList = $('#file-list');
+const fileCount = $('#file-count');
 const dropZone = $('.drop-zone');
 const result = $('#result');
 const downloads = $('#downloads');
 const preview = $('#preview');
+const passwordDialog = $('#password-dialog');
+const passwordMessage = $('#password-message');
+const passwordInput = $('#password-input');
 
 // PDRectangle.A4 is 595.27563 × 841.8898 points. Keep the PDFBox ratio rather
 // than a rounded paper-size ratio because it drives the Java crop calculation.
@@ -28,6 +33,7 @@ const A4_WIDTH_PT = 595.27563;
 const MAX_PAGE_WIDTH = 1240; // PageDimension.A4150.width in the Java implementation
 const MAX_TEXT_LENGTH = 100; // same limit as filigrane.beta.gouv.fr
 const MAX_FILE_SIZE = 50 * 1024 * 1024;
+const MAX_BARCODE_AREA = .5; // ignore absurd detections covering > 50 % of a page
 const PREVIEW_WIDTH = 360;
 // BOPdfDocumentTemplate.COLORS. The Java feature is off by configuration by
 // default; it is enabled here unless the user unticks "Couleurs variées".
@@ -41,8 +47,24 @@ const WATERMARK_COLORS = [
 const DEFAULT_COLOR = WATERMARK_COLORS[0];
 
 // pdf.js is an ES module: it is served as a real file by GitHub Pages (or any HTTP server),
-// and its worker runs in a Web Worker.
+// and its worker runs in a Web Worker. The wasm, CMap, ICC and standard-font files are
+// needed for scanned PDFs (JBIG2, JPEG 2000, CCITT), CJK text and non-embedded fonts.
 pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.mjs';
+const resourceUrl = path => new URL(path, document.baseURI).href;
+const PDF_OPTIONS = {
+  // Absolute URLs: pdf.js resolves these from inside its Web Worker, where a
+  // relative path would be interpreted against vendor/pdf.worker.min.mjs.
+  wasmUrl: resourceUrl('vendor/pdfjs/wasm/'),
+  standardFontDataUrl: resourceUrl('vendor/pdfjs/standard_fonts/'),
+  cMapUrl: resourceUrl('vendor/pdfjs/cmaps/'),
+  cMapPacked: true,
+  iccUrl: resourceUrl('vendor/pdfjs/iccs/'),
+};
+let pdfWorker = null;
+const getPdfWorker = () => {
+  if (!pdfWorker || pdfWorker.destroyed) pdfWorker = new pdfjsLib.PDFWorker();
+  return pdfWorker;
+};
 
 /* ---------- File selection ---------- */
 
@@ -95,6 +117,11 @@ function renderFileList() {
     item.append(name, meta, tools);
     return item;
   }));
+  // aria-live is on this short status line rather than on the list itself:
+  // otherwise every move/removal makes a screen reader read the whole list.
+  fileCount.textContent = selected.length
+    ? `${selected.length} fichier${selected.length > 1 ? 's' : ''} sélectionné${selected.length > 1 ? 's' : ''}.`
+    : 'Aucun fichier sélectionné.';
 }
 
 function move(index, delta) {
@@ -104,16 +131,83 @@ function move(index, delta) {
 }
 
 filesInput.addEventListener('change', () => { addFiles(filesInput.files); filesInput.value = ''; });
-['dragenter', 'dragover'].forEach(type => dropZone.addEventListener(type, e => { e.preventDefault(); dropZone.classList.add('drag'); }));
-['dragleave', 'drop'].forEach(type => dropZone.addEventListener(type, e => { e.preventDefault(); dropZone.classList.remove('drag'); }));
-dropZone.addEventListener('drop', e => addFiles(e.dataTransfer.files));
+renderFileList();
+
+// dragenter/dragleave fire for every child element; count them so the drop
+// zone does not flicker while the pointer moves over its contents.
+let dragDepth = 0;
+dropZone.addEventListener('dragenter', event => {
+  event.preventDefault();
+  dragDepth++;
+  dropZone.classList.add('drag');
+});
+dropZone.addEventListener('dragover', event => event.preventDefault());
+dropZone.addEventListener('dragleave', event => {
+  event.preventDefault();
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (!dragDepth) dropZone.classList.remove('drag');
+});
+dropZone.addEventListener('drop', event => {
+  event.preventDefault();
+  dragDepth = 0;
+  dropZone.classList.remove('drag');
+  addFiles(event.dataTransfer.files);
+});
 // Dropping a file outside the zone must not navigate away from the page.
-['dragover', 'drop'].forEach(type => window.addEventListener(type, e => e.preventDefault()));
+['dragover', 'drop'].forEach(type => window.addEventListener(type, event => event.preventDefault()));
+
+// A screenshot can be pasted directly when no form field has focus.
+window.addEventListener('paste', event => {
+  if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
+  const files = [...(event.clipboardData?.files || [])];
+  if (files.length) { event.preventDefault(); addFiles(files); }
+});
 
 /* ---------- Watermark text ---------- */
 
-const updateCounter = () => { counter.textContent = `${textInput.value.length}/${MAX_TEXT_LENGTH} caractères`; };
+function updateCounter() {
+  const suffix = addDate.checked && textInput.value.trim() ? ' + date du jour' : '';
+  counter.textContent = `${textInput.value.length}/${MAX_TEXT_LENGTH} caractères${suffix}`;
+}
 textInput.addEventListener('input', updateCounter);
+addDate.addEventListener('change', updateCounter);
+window.addEventListener('pageshow', updateCounter);
+
+// Opt-in only: this is a privacy tool, so nothing is stored on the device
+// unless the user explicitly ticks the box.
+const STORAGE_KEY = 'filigrane-options-v1';
+const saveOptions = () => {
+  if (!remember.checked) return;
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({
+      text: textInput.value,
+      addDate: addDate.checked,
+      split: splitOutput.checked,
+      colors: useColors.checked,
+      protectQr: protectQr.checked,
+    }));
+  } catch (_) { /* storage unavailable (private mode, file://, etc.) */ }
+};
+const removeSavedOptions = () => {
+  try { localStorage.removeItem(STORAGE_KEY); } catch (_) { /* ignore */ }
+};
+try {
+  const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+  if (saved && typeof saved === 'object') {
+    remember.checked = true;
+    if (typeof saved.text === 'string') textInput.value = saved.text.slice(0, MAX_TEXT_LENGTH);
+    addDate.checked = saved.addDate !== false;
+    splitOutput.checked = saved.split === true;
+    useColors.checked = saved.colors !== false;
+    protectQr.checked = saved.protectQr !== false;
+  }
+} catch (_) { /* ignore unreadable storage */ }
+remember.addEventListener('change', () => remember.checked ? saveOptions() : removeSavedOptions());
+[textInput, addDate, splitOutput, useColors, protectQr].forEach(element => {
+  element.addEventListener('input', saveOptions);
+  element.addEventListener('change', saveOptions);
+});
+updateCounter();
 document.querySelectorAll('.chip').forEach(chip => chip.addEventListener('click', () => {
   textInput.value = chip.dataset.text.slice(0, MAX_TEXT_LENGTH);
   updateCounter();
@@ -132,8 +226,30 @@ function watermarkText() {
 
 // BufferedImage dimensions are Java int casts, which truncate toward zero.
 const canvas = (width, height) => Object.assign(document.createElement('canvas'), { width: Math.max(1, Math.trunc(width)), height: Math.max(1, Math.trunc(height)) });
+const context2d = target => {
+  const ctx = target.getContext('2d');
+  if (!ctx) throw new Error('le navigateur ne peut pas créer de zone de dessin');
+  return ctx;
+};
 const random = (min, max) => min + Math.random() * (max - min);
 const release = c => { c.width = 0; c.height = 0; }; // frees canvas memory early on large documents
+const supportsCanvasFilter = (() => {
+  try {
+    const ctx = document.createElement('canvas').getContext('2d');
+    return !!ctx && 'filter' in ctx;
+  } catch (_) { return false; }
+})();
+
+function loadImage(blob) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(blob);
+    const image = new Image();
+    image.decoding = 'async';
+    image.onload = () => { URL.revokeObjectURL(url); resolve(image); };
+    image.onerror = () => { URL.revokeObjectURL(url); reject(new Error('image illisible ou corrompue')); };
+    image.src = url;
+  });
+}
 
 let heicLoader;
 function loadHeicConverter() {
@@ -148,39 +264,89 @@ function loadHeicConverter() {
 
 async function decodeImage(file) {
   try {
-    return await createImageBitmap(file, { imageOrientation: 'from-image' });
+    return await loadImage(file);
   } catch (error) {
-    if (!isHeic(file)) throw new Error('image illisible ou corrompue');
+    if (!isHeic(file)) throw error;
   }
   // Safari decodes HEIC natively; other browsers need the bundled converter.
   status.textContent = `Conversion de ${file.name} (HEIC)…`;
   const heic2any = await loadHeicConverter();
   const converted = await heic2any({ blob: file, toType: 'image/jpeg', quality: .95 });
-  return createImageBitmap(Array.isArray(converted) ? converted[0] : converted, { imageOrientation: 'from-image' });
+  return loadImage(Array.isArray(converted) ? converted[0] : converted);
+}
+
+// Fit the image in an A4-proportioned page, like the Java crop calculation.
+// The page is always created directly at its final size: copying a 24–48 MP
+// photo into an intermediate full-size canvas can exceed iOS canvas limits.
+function pageLayout(width, height) {
+  const ratio = height / width;
+  const pageWidth = ratio < A4_RATIO ? width : height / A4_RATIO;
+  const pageHeight = ratio < A4_RATIO ? width * A4_RATIO : height;
+  return { scale: MAX_PAGE_WIDTH / pageWidth, pageWidth, pageHeight };
+}
+
+function fitImageToPage(source) {
+  const width = source.naturalWidth || source.width;
+  const height = source.naturalHeight || source.height;
+  if (!(width > 0 && height > 0)) throw new Error('image vide');
+  const { scale, pageWidth, pageHeight } = pageLayout(width, height);
+  const result = canvas(Math.round(scale * pageWidth), Math.round(scale * pageHeight));
+  const ctx = context2d(result);
+  ctx.fillStyle = 'white';
+  ctx.fillRect(0, 0, result.width, result.height);
+  ctx.imageSmoothingQuality = 'high';
+  // Integer destination rectangle and offset: fractional resampling makes the
+  // final JPEG visibly softer.
+  const drawWidth = Math.max(1, Math.round(scale * width));
+  const drawHeight = Math.max(1, Math.round(scale * height));
+  ctx.drawImage(source, Math.round((result.width - drawWidth) / 2), Math.round((result.height - drawHeight) / 2), drawWidth, drawHeight);
+  return result;
 }
 
 async function* imagePages(file) {
-  const bitmap = await decodeImage(file);
-  const result = canvas(bitmap.width, bitmap.height);
-  result.getContext('2d').drawImage(bitmap, 0, 0);
-  bitmap.close();
-  yield { canvas: result, total: 1 };
+  const image = await decodeImage(file);
+  yield { canvas: fitImageToPage(image), total: 1 };
+}
+
+function askPassword(fileName, incorrect) {
+  return new Promise(resolve => {
+    passwordMessage.textContent = incorrect
+      ? `Mot de passe incorrect pour « ${fileName} ». Réessayez :`
+      : `« ${fileName} » est protégé par un mot de passe. Saisissez-le :`;
+    passwordInput.value = '';
+    passwordDialog.returnValue = '';
+    const onClose = () => {
+      passwordDialog.removeEventListener('close', onClose);
+      resolve(passwordDialog.returnValue === 'ok' ? passwordInput.value : null);
+    };
+    passwordDialog.addEventListener('close', onClose);
+    if (!passwordDialog.open) passwordDialog.showModal();
+    passwordInput.focus();
+  });
 }
 
 async function openPdf(file) {
   const data = new Uint8Array(await file.arrayBuffer());
-  const task = pdfjsLib.getDocument({ data });
+  const task = pdfjsLib.getDocument({ data, ...PDF_OPTIONS, worker: getPdfWorker() });
   let cancelled = false;
-  task.onPassword = (update, reason) => {
-    const message = reason === pdfjsLib.PasswordResponses.INCORRECT_PASSWORD
-      ? `Mot de passe incorrect pour « ${file.name} ». Réessayez :`
-      : `« ${file.name} » est protégé par un mot de passe. Saisissez-le :`;
-    const password = prompt(message);
-    if (password === null) { cancelled = true; task.destroy(); } else update(password);
+  task.onPassword = async (update, reason) => {
+    let password = null;
+    try {
+      password = await askPassword(file.name, reason === pdfjsLib.PasswordResponses.INCORRECT_PASSWORD);
+    } catch (error) {
+      console.error(error);
+    }
+    if (password === null) {
+      cancelled = true;
+      update(null);
+    } else {
+      update(password);
+    }
   };
   try {
     return await task.promise;
   } catch (error) {
+    await task.destroy().catch(() => {});
     if (cancelled || (error && error.name === 'PasswordException')) throw new Error('PDF protégé par mot de passe');
     console.error(error);
     throw new Error('PDF illisible ou corrompu');
@@ -194,72 +360,97 @@ async function* pdfPages(file) {
       status.textContent = `Lecture de ${file.name}, page ${number} sur ${pdf.numPages}…`;
       const page = await pdf.getPage(number);
       const base = page.getViewport({ scale: 1 });
-      const ratio = base.height / base.width;
-      const fittedWidth = ratio < A4_RATIO ? base.width : base.height / A4_RATIO;
-      // Render pages directly at the 1240 px width fitImageToPage targets rather than enlarging a bitmap.
-      const scale = fittedWidth < MAX_PAGE_WIDTH ? MAX_PAGE_WIDTH / fittedWidth : (MAX_PAGE_WIDTH / base.width) * 2;
-      const viewport = page.getViewport({ scale });
-      const result = canvas(viewport.width, viewport.height);
-      const ctx = result.getContext('2d');
-      ctx.fillStyle = 'white'; ctx.fillRect(0, 0, result.width, result.height); // transparent PDF backgrounds would turn black in JPEG
-      await page.render({ canvasContext: ctx, viewport }).promise;
+      const { scale, pageWidth, pageHeight } = pageLayout(base.width, base.height);
+      const result = canvas(Math.round(scale * pageWidth), Math.round(scale * pageHeight));
+      const ctx = context2d(result);
+      // Render the PDF straight into the final A4 page canvas. The extra transform
+      // applies the final scale and the rounded centering offset, so the page is
+      // rasterised once at its target resolution instead of being resampled later.
+      const offsetX = Math.round(scale * (pageWidth - base.width) / 2);
+      const offsetY = Math.round(scale * (pageHeight - base.height) / 2);
+      await page.render({ canvasContext: ctx, viewport: base, transform: [scale, 0, 0, scale, offsetX, offsetY] }).promise;
       page.cleanup();
       yield { canvas: result, total: pdf.numPages };
     }
   } finally {
-    pdf.loadingTask.destroy();
+    await pdf.loadingTask.destroy().catch(() => {});
   }
 }
 
-async function countPages(file) {
-  if (!isPdf(file)) return 1;
-  try {
-    const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
-    const count = pdf.numPages; pdf.loadingTask.destroy();
-    return count;
-  } catch (_) { return 1; } // password-protected or broken: counted when actually processed
+/* ---------- Barcode protection ---------- */
+
+let zxingLoader;
+function loadZXing() {
+  zxingLoader ??= import('./vendor/zxing-wasm/reader/index.js')
+    .then(module => {
+      module.prepareZXingModule({
+        overrides: { locateFile: path => resourceUrl(`vendor/zxing-wasm/${path}`) },
+      });
+      return module;
+    })
+    .catch(error => { zxingLoader = null; throw error; });
+  return zxingLoader;
 }
 
-function fitImageToPage(source) {
-  const ratio = source.height / source.width;
-  const width = ratio < A4_RATIO ? source.width : source.height / A4_RATIO;
-  const height = ratio < A4_RATIO ? source.width * A4_RATIO : source.height;
-  // Large sources are reduced as in the Java code. Small ones (screenshots, small
-  // PDF pages) are enlarged: the watermark font and blur are sized for a
-  // 1240 px page, so a 400 px page would get a 9 px font under a ~20 px blur
-  // and be stretched to ~50 dpi in the PDF.
-  const scale = width < MAX_PAGE_WIDTH ? MAX_PAGE_WIDTH / width : MAX_PAGE_WIDTH / source.width;
-  const result = canvas(scale * width, scale * height);
-  const ctx = result.getContext('2d');
-  ctx.fillStyle = 'white'; ctx.fillRect(0, 0, result.width, result.height);
+const pointsToBox = points => {
+  const xs = points.map(point => point.x);
+  const ys = points.map(point => point.y);
+  const x = Math.min(...xs), y = Math.min(...ys);
+  return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
+};
+const zxingBox = ({ topLeft, topRight, bottomLeft, bottomRight }) => pointsToBox([topLeft, topRight, bottomLeft, bottomRight]);
+const jsQrBox = code => pointsToBox([code.location.topLeftCorner, code.location.topRightCorner, code.location.bottomLeftCorner, code.location.bottomRightCorner]);
+
+async function detectBarcodes(source) {
+  try {
+    const image = context2d(source).getImageData(0, 0, source.width, source.height);
+    let boxes = null;
+    try {
+      // zxing-wasm reads QR codes, DataMatrix (2D-Doc), Aztec and PDF417, and
+      // returns every symbol on the page. jsQR only understands QR codes.
+      const { readBarcodes } = await loadZXing();
+      const results = await readBarcodes(image, { formats: ['QRCode', 'DataMatrix', 'Aztec', 'PDF417'], tryHarder: true });
+      boxes = results.map(result => zxingBox(result.position));
+    } catch (error) {
+      console.error('Détection étendue indisponible, repli sur jsQR :', error);
+    }
+    if (!boxes) {
+      const code = jsQR(image.data, source.width, source.height, { inversionAttempts: 'attemptBoth' });
+      boxes = code ? [jsQrBox(code)] : [];
+    }
+    const maxArea = source.width * source.height * MAX_BARCODE_AREA;
+    return boxes.filter(box => box.w > 0 && box.h > 0 && box.w * box.h <= maxArea);
+  } catch (error) {
+    console.error('Détection des codes-barres impossible :', error);
+    return [];
+  }
+}
+
+function blurredCopy(source, sigma) {
+  // Fallback for browsers without CanvasRenderingContext2D.filter: a
+  // downscale/upscale pass approximates a Gaussian blur.
+  const factor = Math.max(2, Math.round(sigma));
+  const small = canvas(source.width / factor, source.height / factor);
+  const ctx = context2d(small);
   ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(source, scale * (width - source.width) / 2, scale * (height - source.height) / 2, scale * source.width, scale * source.height);
-  return result;
+  ctx.drawImage(source, 0, 0, small.width, small.height);
+  return small;
 }
 
-function qrBox(source) {
-  try {
-    const image = source.getContext('2d').getImageData(0, 0, source.width, source.height);
-    const code = jsQR(image.data, source.width, source.height, { inversionAttempts: 'attemptBoth' });
-    if (!code) return null;
-    const p = code.location;
-    const xs = [p.topLeftCorner.x, p.topRightCorner.x, p.bottomLeftCorner.x, p.bottomRightCorner.x];
-    const ys = [p.topLeftCorner.y, p.topRightCorner.y, p.bottomLeftCorner.y, p.bottomRightCorner.y];
-    const x = Math.min(...xs), y = Math.min(...ys);
-    return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
-  } catch (_) { return null; }
-}
-
-function applyWatermark(source, text, { colors, keepQr }) {
+async function applyWatermark(source, text, { colors, keepQr }) {
   const diagonal = Math.floor(Math.hypot(source.width, source.height));
   const layer = canvas(diagonal, diagonal);
-  const ctx = layer.getContext('2d');
-  const watermark = text.repeat(1 + Math.floor(128 / text.length));
+  const ctx = context2d(layer);
   ctx.globalAlpha = random(.52, .6);
   // java.awt.Font accepts an int point size: 28 * width / 1240 is therefore
   // truncated before the glyphs are drawn.
   ctx.font = `${Math.trunc(28 * source.width / MAX_PAGE_WIDTH)}px Arial, Helvetica, sans-serif`;
   ctx.textBaseline = 'alphabetic';
+  // Repeat enough times to cover the whole page: short or lowercase texts used
+  // to leave an unprotected strip at the top-right corner.
+  const unit = Math.max(1, ctx.measureText(text).width);
+  const repetitions = Math.max(1 + Math.floor(128 / text.length), Math.ceil(diagonal / unit) + 1);
+  const watermark = text.repeat(repetitions);
   const lineGap = diagonal / random(8, 10);
   for (let i = 1; i < 11; i++) {
     const [red, green, blue, alpha] = colors ? WATERMARK_COLORS[Math.floor(Math.random() * WATERMARK_COLORS.length)] : DEFAULT_COLOR;
@@ -268,25 +459,42 @@ function applyWatermark(source, text, { colors, keepQr }) {
   }
 
   const blurred = canvas(diagonal, diagonal);
-  const blurCtx = blurred.getContext('2d');
+  const blurCtx = context2d(blurred);
   blurCtx.globalAlpha = random(.75, .95);
   // Java builds a Gaussian kernel whose sigma is radius / 3, then convolves it
   // once horizontally and once vertically. CSS blur() takes the comparable
   // Gaussian standard deviation, not the Java kernel radius.
-  const blurRadius = Math.floor(random(45, 65));
-  blurCtx.filter = `blur(${blurRadius / 3}px)`;
-  blurCtx.drawImage(layer, 0, 0);
+  const sigma = Math.floor(random(45, 65)) / 3;
+  if (supportsCanvasFilter) {
+    blurCtx.filter = `blur(${sigma}px)`;
+    blurCtx.drawImage(layer, 0, 0);
+  } else {
+    const small = blurredCopy(layer, sigma);
+    blurCtx.imageSmoothingQuality = 'high';
+    blurCtx.drawImage(small, 0, 0, diagonal, diagonal);
+    release(small);
+  }
   const rotated = canvas(diagonal, diagonal);
-  const rctx = rotated.getContext('2d');
+  const rctx = context2d(rotated);
   rctx.translate(diagonal / 2, diagonal / 2); rctx.rotate(-25 * Math.PI / 180); rctx.translate(-diagonal / 2, -diagonal / 2);
   rctx.drawImage(layer, 0, 0); rctx.drawImage(blurred, 0, 0);
   release(layer); release(blurred);
   const crop = canvas(source.width, source.height);
-  crop.getContext('2d').drawImage(rotated, diagonal / 2 - source.width / 2, diagonal / 2 - source.height / 2, source.width, source.height, 0, 0, source.width, source.height);
+  const cropCtx = context2d(crop);
+  cropCtx.drawImage(rotated, diagonal / 2 - source.width / 2, diagonal / 2 - source.height / 2, source.width, source.height, 0, 0, source.width, source.height);
   release(rotated);
-  const code = keepQr && qrBox(source);
-  if (code) crop.getContext('2d').clearRect(Math.max(0, code.x - 20), Math.max(0, code.y - 20), code.w + 40, code.h + 40);
-  source.getContext('2d').drawImage(crop, 0, 0);
+  if (keepQr) {
+    const codes = await detectBarcodes(source);
+    const margin = 20;
+    for (const code of codes) {
+      const x = Math.max(0, Math.floor(code.x - margin));
+      const y = Math.max(0, Math.floor(code.y - margin));
+      const right = Math.min(source.width, Math.ceil(code.x + code.w + margin));
+      const bottom = Math.min(source.height, Math.ceil(code.y + code.h + margin));
+      if (right > x && bottom > y) cropCtx.clearRect(x, y, right - x, bottom - y);
+    }
+  }
+  context2d(source).drawImage(crop, 0, 0);
   release(crop);
   return source;
 }
@@ -295,6 +503,7 @@ function thumbnail(source, label) {
   const scale = PREVIEW_WIDTH / source.width;
   const thumb = canvas(PREVIEW_WIDTH, source.height * scale);
   const ctx = thumb.getContext('2d');
+  if (!ctx) return null;
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(source, 0, 0, thumb.width, thumb.height);
   const figure = document.createElement('figure');
@@ -317,9 +526,16 @@ function newPdf() {
   return { pdf, pages: 0 };
 }
 
-function addPage(doc, image) {
-  if (doc.pages++ > 0) doc.pdf.addPage('a4', 'portrait');
-  doc.pdf.addImage(image.toDataURL('image/jpeg', .9), 'JPEG', 0, 0, A4_WIDTH_PT, A4_WIDTH_PT * image.height / image.width, undefined, 'FAST');
+const toJpegBlob = target => new Promise((resolve, reject) => {
+  target.toBlob(blob => blob ? resolve(blob) : reject(new Error('encodage JPEG impossible')), 'image/jpeg', .9);
+});
+
+async function addPage(doc, image) {
+  // toBlob + ArrayBuffer avoids the synchronous base64 string and its extra copy.
+  const bytes = new Uint8Array(await (await toJpegBlob(image)).arrayBuffer());
+  if (doc.pages > 0) doc.pdf.addPage('a4', 'portrait');
+  doc.pdf.addImage(bytes, 'JPEG', 0, 0, A4_WIDTH_PT, A4_WIDTH_PT * image.height / image.width, undefined, 'FAST');
+  doc.pages++;
 }
 
 function clearResult() {
@@ -331,7 +547,8 @@ function clearResult() {
 }
 
 function addDownload(doc, filename) {
-  const url = URL.createObjectURL(doc.pdf.output('blob'));
+  const blob = doc.pdf.output('blob');
+  const url = URL.createObjectURL(blob);
   objectUrls.push(url);
   const item = document.createElement('li');
   const link = Object.assign(document.createElement('a'), { href: url, download: filename, className: 'btn btn-download' });
@@ -340,10 +557,19 @@ function addDownload(doc, filename) {
   open.textContent = 'Ouvrir';
   const name = document.createElement('span');
   name.className = 'meta';
-  name.textContent = `${filename} · ${doc.pages} page${doc.pages > 1 ? 's' : ''}`;
+  name.textContent = `${filename} · ${doc.pages} page${doc.pages > 1 ? 's' : ''} · ${formatSize(blob.size)}`;
   item.append(link, name, open);
   downloads.append(item);
 }
+
+const uniqueName = (filename, used) => {
+  let candidate = filename, suffix = 2;
+  while (used.has(candidate)) candidate = filename.replace(/\.pdf$/i, `-${suffix++}.pdf`);
+  used.add(candidate);
+  return candidate;
+};
+
+regenerate.addEventListener('click', () => form.requestSubmit());
 
 form.addEventListener('submit', async event => {
   event.preventDefault();
@@ -357,35 +583,72 @@ form.addEventListener('submit', async event => {
   const options = { colors: useColors.checked, keepQr: protectQr.checked };
   const files = [...selected];
   const failures = [];
+  const usedNames = new Set();
   try {
     status.textContent = 'Préparation…';
-    const totals = await Promise.all(files.map(countPages));
-    progress.max = totals.reduce((a, b) => a + b, 0);
+    // One unit per file is the initial estimate; the real page count of each
+    // PDF is added when its first page is yielded. This avoids reading every
+    // PDF twice and loading them all in parallel.
+    progress.max = Math.max(1, files.length);
     progress.value = 0;
     progress.hidden = false;
     const split = splitOutput.checked && files.length > 1;
     let doc = newPdf();
     for (const file of files) {
       if (split) doc = newPdf();
-      let filePage = 0;
+      const pagesBefore = doc.pages;
+      const previewsBefore = preview.children.length;
+      let processed = 0;
+      let total = 1;
+      let totalKnown = false;
       try {
-        for await (const { canvas: page } of (isPdf(file) ? pdfPages(file) : imagePages(file))) {
+        for await (const page of (isPdf(file) ? pdfPages(file) : imagePages(file))) {
+          total = page.total;
+          if (!totalKnown) {
+            totalKnown = true;
+            if (total > 1) progress.max += total - 1;
+          }
           status.textContent = `Ajout du filigrane, page ${progress.value + 1} sur ${progress.max}…`;
-          const fitted = fitImageToPage(page);
-          if (fitted !== page) release(page);
-          // The trailing spaces separate repetitions, as in the Java implementation.
-          const image = applyWatermark(fitted, `${text}   `, options);
-          addPage(doc, image);
-          preview.append(thumbnail(image, `${file.name} — page ${++filePage}`));
-          release(image);
+          try {
+            const image = await applyWatermark(page.canvas, `${text}   `, options);
+            await addPage(doc, image);
+            processed++;
+            try {
+              const thumb = thumbnail(image, `${file.name} — page ${processed}`);
+              if (thumb) preview.append(thumb);
+            } catch (previewError) {
+              // A missing preview must not discard an otherwise valid page.
+              console.error(previewError);
+            }
+          } finally {
+            release(page.canvas);
+          }
           progress.value = Math.min(progress.max, progress.value + 1);
           await new Promise(resolve => setTimeout(resolve, 0)); // keep the page responsive (rAF would pause in background tabs)
         }
       } catch (error) {
         console.error(error);
-        failures.push(`${file.name} (${error.message || error})`);
+        // Discard the partial file instead of leaving a truncated PDF next to
+        // complete ones. Its previews are removed too.
+        if (doc.pages > pagesBefore) {
+          try {
+            for (let p = doc.pages; p > pagesBefore; p--) doc.pdf.deletePage(p);
+            doc.pages = pagesBefore;
+          } catch (deleteError) {
+            console.error(deleteError);
+            doc = newPdf();
+          }
+        }
+        // Deleting the only page leaves jsPDF without a current page; start
+        // from a fresh document so the next file can be added normally.
+        if (!doc.pages) doc = newPdf();
+        while (preview.children.length > previewsBefore) preview.lastElementChild.remove();
+        const target = totalKnown ? total : 1;
+        progress.value = Math.min(progress.max, progress.value + Math.max(0, target - processed));
+        const detail = totalKnown ? `${processed} page${processed > 1 ? 's' : ''} sur ${total}` : 'aucune page';
+        failures.push(`${file.name} (${detail}, fichier ignoré : ${error.message || error})`);
       }
-      if (split && doc.pages) addDownload(doc, `${baseName(file.name)}-filigrane.pdf`);
+      if (split && doc.pages) addDownload(doc, uniqueName(`${baseName(file.name)}-filigrane.pdf`, usedNames));
     }
     if (!split && doc.pages) addDownload(doc, files.length === 1 ? `${baseName(files[0].name)}-filigrane.pdf` : 'documents-filigranes.pdf');
     if (failures.length) showError(`Impossible de traiter : ${failures.join(', ')}.`);
@@ -408,4 +671,10 @@ form.addEventListener('submit', async event => {
   }
 });
 
-window.addEventListener('pagehide', () => objectUrls.forEach(url => URL.revokeObjectURL(url)));
+window.addEventListener('pagehide', event => {
+  if (event.persisted) return;
+  objectUrls.forEach(url => URL.revokeObjectURL(url));
+  objectUrls = [];
+  pdfWorker?.destroy();
+  pdfWorker = null;
+});

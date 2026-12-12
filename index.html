@@ -4,14 +4,18 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="light dark">
+  <!-- 'unsafe-eval' is only needed by the bundled heic2any converter (Emscripten
+       runtime); connect-src still prevents any file from being sent elsewhere. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; img-src 'self' blob: data:; worker-src 'self' blob:; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>Filigrane — ajoutez un filigrane à vos documents, en local</title>
+  <link rel="icon" href="data:,">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header class="site-header">
     <div class="container">
       <span class="brand">Filigrane<strong>Local</strong></span>
-      <span class="badge">100 % hors ligne</span>
+      <span class="badge">100 % local</span>
     </div>
   </header>
 
@@ -23,17 +27,19 @@
       <p>Le fichier filigrané sera au format <strong>PDF</strong>.</p>
       <p>Vos fichiers <strong>ne quittent jamais votre appareil</strong> : tout le traitement est effectué dans votre navigateur, aucun envoi vers un serveur.</p>
       <p>Chaque page est <strong>aplatie en image</strong> : le filigrane ne peut pas être retiré en éditant le PDF.</p>
+      <p>Les <strong>métadonnées</strong> (EXIF, GPS des photos, métadonnées des PDF d’origine) ne sont pas conservées.</p>
     </div>
 
     <form id="watermark-form" novalidate>
       <div class="field">
         <span class="label" id="files-label">Sélectionner des fichiers :</span>
-        <span class="hint">Formats supportés : jpg, png, heic, pdf (et autres images lisibles par votre navigateur).</span>
+        <span class="hint">Formats supportés : jpg, png, heic, pdf. Les autres formats dépendent de votre navigateur.</span>
         <label class="drop-zone" for="files" aria-describedby="files-label">
           <input id="files" type="file" accept="image/*,.heic,.heif,application/pdf" multiple>
           <span><strong>Choisissez vos fichiers</strong><br>ou glissez-les ici</span>
         </label>
-        <ul id="file-list" class="file-list" aria-live="polite"></ul>
+        <ul id="file-list" class="file-list"></ul>
+        <p id="file-count" class="visually-hidden" role="status"></p>
       </div>
 
       <div class="field">
@@ -52,7 +58,8 @@
         <summary>Options avancées</summary>
         <label class="checkbox"><input id="split" type="checkbox"> Générer un PDF distinct pour chaque fichier</label>
         <label class="checkbox"><input id="colors" type="checkbox" checked> Couleurs variées (plus difficile à effacer)</label>
-        <label class="checkbox"><input id="protect-qr" type="checkbox" checked> Ne pas recouvrir les QR codes (2D-Doc, etc.)</label>
+        <label class="checkbox"><input id="protect-qr" type="checkbox" checked> Ne pas recouvrir les QR codes et 2D-Doc (DataMatrix, etc.)</label>
+        <label class="checkbox"><input id="remember" type="checkbox"> Mémoriser le texte et les options sur cet appareil</label>
       </details>
 
       <p id="error" class="error" role="alert" hidden></p>
@@ -67,6 +74,7 @@
       <h2 id="result-title">Votre document est prêt</h2>
       <ul id="downloads" class="downloads"></ul>
       <p class="hint">Vérifiez l’aperçu ci-dessous avant d’envoyer votre document. Le filigrane étant légèrement aléatoire, vous pouvez le régénérer.</p>
+      <p><button id="regenerate" class="btn btn-secondary" type="button">Régénérer le filigrane</button></p>
       <div id="preview" class="preview"></div>
     </section>
 
@@ -80,6 +88,20 @@
       <p>Exemple : « Document destiné exclusivement à l’agence X pour la location du logement au 12 rue Y — JJ/MM/AAAA ».</p>
     </section>
   </main>
+
+  <dialog id="password-dialog" class="password-dialog" aria-labelledby="password-title">
+    <form method="dialog">
+      <h2 id="password-title">PDF protégé</h2>
+      <p id="password-message"></p>
+      <input type="text" autocomplete="username" value="document" hidden>
+      <label class="label" for="password-input">Mot de passe</label>
+      <input id="password-input" type="password" autocomplete="current-password">
+      <div class="dialog-actions">
+        <button value="cancel" formnovalidate>Annuler</button>
+        <button value="ok" class="btn">Ouvrir</button>
+      </div>
+    </form>
+  </dialog>
 
   <footer class="site-footer">
     <div class="container">
