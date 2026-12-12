@@ -97,8 +97,10 @@
       <label class="label" for="password-input">Mot de passe</label>
       <input id="password-input" type="password" autocomplete="current-password">
       <div class="dialog-actions">
-        <button value="cancel" formnovalidate>Annuler</button>
+        <!-- "Ouvrir" comes first: it is the default button used when Enter is
+             pressed in the password field. CSS shows it on the right. -->
         <button value="ok" class="btn">Ouvrir</button>
+        <button value="cancel" formnovalidate>Annuler</button>
       </div>
     </form>
   </dialog>

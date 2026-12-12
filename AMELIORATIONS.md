@@ -14,6 +14,20 @@ Les corrections décrites ci-dessous ont été appliquées dans `app.js`, `index
 
 Les numéros de ligne ci-dessous renvoient toujours au commit d'origine `463923b`.
 
+### Vérification des corrections (commit `5aad4ea`)
+
+Le commit des corrections a été relu. Deux régressions ont été trouvées, et quelques points ont été rendus plus robustes. Tout est corrigé dans le commit suivant.
+
+- **🐞 Le bouton « Annuler » du dialogue de mot de passe bloquait le traitement.** `openPdf()` appelait `update(null)`. pdf.js 6.5 transmet alors `null` comme mot de passe au worker, qui redemande aussitôt le mot de passe : le dialogue se rouvrait sans fin et le traitement ne se terminait jamais. On appelle maintenant `update(new Error(...))`, ce qui fait rejeter la tâche de chargement : le fichier est ignoré avec le message « PDF protégé par mot de passe ».
+- **🐞 La touche Entrée annulait au lieu de valider.** Dans un formulaire, Entrée déclenche le premier bouton de type submit. Ici c'était « Annuler », placé avant « Ouvrir » dans le HTML. Combiné au bug précédent, le dialogue se rouvrait sans tenir compte du mot de passe saisi. « Ouvrir » est désormais le premier dans le HTML ; `flex-direction: row-reverse` l'affiche toujours à droite.
+- **Repli du flou :** la détection de `ctx.filter` vérifie maintenant que la valeur `blur(1px)` est bien conservée. Avant, elle testait seulement l'existence de la propriété, alors que certains moteurs l'exposent sans l'appliquer.
+- **Suppression d'un fichier partiel :** si `deletePage()` échouait, le code recréait un document jsPDF vide. En mode « PDF unique », les pages des fichiers déjà traités étaient alors perdues sans aucun message. L'erreur interrompt désormais la génération avec un message.
+- **`addPage()` :** si `addImage()` échoue après `pdf.addPage()`, la page blanche ajoutée est supprimée. Avant, elle restait dans le PDF sans être comptée dans `doc.pages`, ce qui faussait ensuite la suppression des pages partielles.
+
+Testé dans Chromium headless avec un PDF chiffré généré par jsPDF : l'annulation ignore le fichier et conserve les autres ; un mauvais mot de passe validé avec Entrée affiche « Mot de passe incorrect » ; le bon mot de passe validé avec Entrée produit le PDF. Le mode « PDF distinct » a aussi été testé avec une image et un PDF. Les mêmes tests de mot de passe échouent sur `5aad4ea`.
+
+Points vérifiés sans problème : le `PDFWorker` partagé n'est pas détruit par `loadingTask.destroy()`, car pdf.js ne détruit que les workers qu'il a créés. `page.render()` remplit tout le canvas en blanc avant d'appliquer `transform`. Les pages produites sont toujours bornées à 1240 × 1754 px. Enfin, `locateFile` de zxing-wasm évite bien l'URL jsDelivr par défaut, que la CSP bloquerait.
+
 ---
 
 ## 1. Bugs importants

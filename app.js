@@ -236,7 +236,10 @@ const release = c => { c.width = 0; c.height = 0; }; // frees canvas memory earl
 const supportsCanvasFilter = (() => {
   try {
     const ctx = document.createElement('canvas').getContext('2d');
-    return !!ctx && 'filter' in ctx;
+    if (!ctx || !('filter' in ctx)) return false;
+    // Some engines expose the property but ignore its value: check it sticks.
+    ctx.filter = 'blur(1px)';
+    return ctx.filter === 'blur(1px)';
   } catch (_) { return false; }
 })();
 
@@ -338,7 +341,9 @@ async function openPdf(file) {
     }
     if (password === null) {
       cancelled = true;
-      update(null);
+      // update(null) would retry with an empty password and reopen the
+      // dialog forever; an Error makes pdf.js reject the loading task.
+      update(new Error('mot de passe non fourni'));
     } else {
       update(password);
     }
@@ -533,8 +538,15 @@ const toJpegBlob = target => new Promise((resolve, reject) => {
 async function addPage(doc, image) {
   // toBlob + ArrayBuffer avoids the synchronous base64 string and its extra copy.
   const bytes = new Uint8Array(await (await toJpegBlob(image)).arrayBuffer());
-  if (doc.pages > 0) doc.pdf.addPage('a4', 'portrait');
-  doc.pdf.addImage(bytes, 'JPEG', 0, 0, A4_WIDTH_PT, A4_WIDTH_PT * image.height / image.width, undefined, 'FAST');
+  const added = doc.pages > 0;
+  if (added) doc.pdf.addPage('a4', 'portrait');
+  try {
+    doc.pdf.addImage(bytes, 'JPEG', 0, 0, A4_WIDTH_PT, A4_WIDTH_PT * image.height / image.width, undefined, 'FAST');
+  } catch (error) {
+    // Do not leave a blank page behind that doc.pages does not count.
+    if (added) doc.pdf.deletePage(doc.pdf.getNumberOfPages());
+    throw error;
+  }
   doc.pages++;
 }
 
@@ -630,15 +642,10 @@ form.addEventListener('submit', async event => {
         console.error(error);
         // Discard the partial file instead of leaving a truncated PDF next to
         // complete ones. Its previews are removed too.
-        if (doc.pages > pagesBefore) {
-          try {
-            for (let p = doc.pages; p > pagesBefore; p--) doc.pdf.deletePage(p);
-            doc.pages = pagesBefore;
-          } catch (deleteError) {
-            console.error(deleteError);
-            doc = newPdf();
-          }
-        }
+        // If deletePage itself throws, the outer catch aborts the whole run:
+        // silently starting a new document would drop the previous files.
+        for (let p = doc.pages; p > pagesBefore; p--) doc.pdf.deletePage(p);
+        doc.pages = pagesBefore;
         // Deleting the only page leaves jsPDF without a current page; start
         // from a fresh document so the next file can be added normally.
         if (!doc.pages) doc = newPdf();

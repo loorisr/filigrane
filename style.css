@@ -77,7 +77,7 @@ input[type=text]:focus, input[type=password]:focus, button:focus-visible, a:focu
 .password-dialog form { gap: 12px; }
 .password-dialog p { margin: 0; }
 .password-dialog input { margin-bottom: 8px; }
-.dialog-actions { display: flex; justify-content: flex-end; gap: 12px; }
+.dialog-actions { display: flex; flex-direction: row-reverse; justify-content: flex-start; gap: 12px; }
 .dialog-actions button { padding: 8px 16px; font: inherit; color: var(--text); background: transparent; border: 1px solid var(--border); cursor: pointer; }
 .dialog-actions .btn { color: #fff; background: var(--primary); border-color: var(--primary); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .dialog-actions .btn { color: #000; } }
