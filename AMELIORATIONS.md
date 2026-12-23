@@ -24,7 +24,7 @@ Corrigé, avec un test Playwright pour chaque point :
 - `.container` annulait les marges verticales de `main` ;
 - le focus clavier était perdu en déplaçant ou en retirant un fichier.
 
-Maintenance : licence MIT, licences des bibliothèques, tests et intégration continue, script `npm run vendor`, remplacement de heic2any par heic-to (sans `'unsafe-eval'`), suppression de QuickJS.
+Maintenance : licence MIT, licences des bibliothèques, tests Playwright, script `npm run vendor`, remplacement de heic2any par heic-to (sans `'unsafe-eval'`), suppression de QuickJS.
 
 Reste à faire :
 
@@ -285,7 +285,7 @@ Si la page 3 d'un PDF de 5 pages échoue, les pages 1 et 2 restent dans le docum
 ### 3.4 Qualité du code et maintenance
 
 **État : ✅ corrigé.**
-- Tests Playwright dans `tests/`, lancés par GitHub Actions.
+- Tests Playwright dans `tests/`, à lancer en local avec `npm test`.
 - `package.json` et `scripts/vendor.mjs` copient `node_modules` → `vendor/` ; `npm run vendor:check` vérifie la correspondance.
 - `heic2any` remplacé par `heic-to` 1.6.7 ; `'unsafe-eval'` est retiré de la CSP.
 

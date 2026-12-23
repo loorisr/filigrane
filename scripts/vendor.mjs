@@ -1,6 +1,6 @@
 // Copies the libraries served by the page from node_modules/ to vendor/.
 //   npm run vendor         rebuild vendor/
-//   npm run vendor:check   only verify that vendor/ matches package.json (used by CI)
+//   npm run vendor:check   only verify that vendor/ matches package.json
 import { chmod, cp, mkdtemp, readdir, readFile, rename, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
