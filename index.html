@@ -4,9 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <!-- 'unsafe-eval' is only needed by the bundled heic2any converter (Emscripten
-       runtime); connect-src still prevents any file from being sent elsewhere. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; img-src 'self' blob: data:; worker-src 'self' blob:; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <!-- connect-src 'self' prevents any file from being sent to another domain. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; img-src 'self' blob: data:; worker-src 'self' blob:; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>Filigrane — ajoutez un filigrane à vos documents, en local</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="style.css">

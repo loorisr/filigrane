@@ -1,0 +1,21 @@
+{
+  "name": "filigrane",
+  "private": true,
+  "description": "Ajoute un filigrane à des documents, entièrement dans le navigateur",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "start": "python3 -m http.server 8000",
+    "vendor": "node scripts/vendor.mjs",
+    "vendor:check": "node scripts/vendor.mjs --check",
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0",
+    "heic-to": "1.6.7",
+    "jspdf": "4.2.1",
+    "jsqr": "1.4.0",
+    "pdfjs-dist": "6.5.438",
+    "zxing-wasm": "3.1.9"
+  }
+}

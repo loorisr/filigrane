@@ -17,7 +17,7 @@
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); line-height: 1.5; }
 a { color: var(--primary); }
-.container { width: min(960px, 100%); margin: 0 auto; padding: 0 16px; }
+.container { width: min(960px, 100%); margin: 0 auto; padding-inline: 16px; }
 
 .site-header { border-bottom: 1px solid var(--border); box-shadow: 0 2px 6px #0000000d; }
 .site-header .container { display: flex; align-items: center; gap: 12px; min-height: 72px; }
@@ -34,6 +34,7 @@ h2 { margin: 0 0 12px; font-size: 1.35rem; }
 
 form { display: grid; gap: 24px; }
 .field { display: grid; gap: 8px; }
+.field[inert], .options[inert] { opacity: .6; }
 .label { font-weight: 500; }
 .hint, .meta { color: var(--muted); font-size: .85rem; }
 

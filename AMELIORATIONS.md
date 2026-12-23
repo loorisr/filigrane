@@ -10,9 +10,30 @@ Les corrections décrites ci-dessous ont été appliquées dans `app.js`, `index
 - **Sections 1 et 2 :** tous les bugs sont corrigés.
 - **Section 3.1 :** tous les points sont traités.
 - **Sections 3.2 et 3.3 :** traités partiellement (voir le détail).
-- **Section 3.4 :** non traité.
+- **Section 3.4 :** traité le 23 décembre 2026 (voir ci-dessous).
 
 Les numéros de ligne ci-dessous renvoient toujours au commit d'origine `463923b`.
+
+### Deuxième revue (23 décembre 2026)
+
+Corrigé, avec un test Playwright pour chaque point :
+
+- la suggestion « Destinataire » pouvait être validée sans remplacer `[destinataire]` ;
+- l'ancien PDF restait téléchargeable après une modification du texte, des fichiers ou des options. Il est maintenant retiré, et le formulaire est figé pendant le traitement ;
+- les petits 2D-Doc (environ 15 mm) des photos et des scans n'étaient pas détectés à 1240 px. La détection se fait aussi à 1860 px, et la page est produite à cette définition si cela révèle un code de plus. Coût mesuré : environ 0,17 s par page ;
+- `.container` annulait les marges verticales de `main` ;
+- le focus clavier était perdu en déplaçant ou en retirant un fichier.
+
+Maintenance : licence MIT, licences des bibliothèques, tests et intégration continue, script `npm run vendor`, remplacement de heic2any par heic-to (sans `'unsafe-eval'`), suppression de QuickJS.
+
+Reste à faire :
+
+- réduire le poids des PDF (choix « léger / haute qualité ») ;
+- produire les pages en paysage sur une page A4 paysage ;
+- ajouter un bouton « Annuler » pendant le traitement ;
+- nommer chaque bouton en mode « PDF distinct », et ajouter « Tout télécharger » ;
+- accepter le collage d'une image quand le curseur est dans le champ de texte ;
+- tester dans Firefox et Safari (les tests n'utilisent que Chromium).
 
 ### Vérification des corrections (commit `5aad4ea`)
 
@@ -263,10 +284,10 @@ Si la page 3 d'un PDF de 5 pages échoue, les pages 1 et 2 restent dans le docum
 
 ### 3.4 Qualité du code et maintenance
 
-**État : non traité.**
-- ❌ Pas de suite de tests Playwright ajoutée au dépôt (des tests E2E manuels ont été exécutés pendant la correction).
-- ❌ Pas de `package.json` ni de script de copie `node_modules` → `vendor/`.
-- ❌ `heic2any` n'a pas été remplacé ; il est conservé et `'unsafe-eval'` est autorisé uniquement pour lui.
+**État : ✅ corrigé.**
+- Tests Playwright dans `tests/`, lancés par GitHub Actions.
+- `package.json` et `scripts/vendor.mjs` copient `node_modules` → `vendor/` ; `npm run vendor:check` vérifie la correspondance.
+- `heic2any` remplacé par `heic-to` 1.6.7 ; `'unsafe-eval'` est retiré de la CSP.
 
 - Pas de tests. Un test Playwright minimal (une image, un PDF A4, un PDF Letter, un PDF protégé, un PDF JBIG2) détecterait des régressions comme le 1.1 lors des mises à jour de pdf.js.
 - Les versions des bibliothèques ne sont notées que dans le README. Ajouter un script (ou un `package.json` avec `devDependencies`) qui copie les fichiers de `node_modules` vers `vendor/`, avec les dossiers annexes de pdf.js, pour fiabiliser les mises à jour.
