@@ -7,7 +7,9 @@ export default defineConfig({
   reporter: 'list',
   timeout: 60_000,
   expect: { timeout: 30_000 },
-  use: { baseURL: 'http://127.0.0.1:8137', trace: 'retain-on-failure' },
+  // Traces stay off: the recorder reads blob: images again from the page, which
+  // the Content-Security-Policy blocks, and the tests fail on any CSP violation.
+  use: { baseURL: 'http://127.0.0.1:8137', trace: 'off' },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: {
     command: 'python3 -m http.server 8137 --bind 127.0.0.1',
